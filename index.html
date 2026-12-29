@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Family tree</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<style>
+*{box-sizing:border-box}
+html{background:#fffdf6;color:#2b1433;font:17px/1.5 Georgia,serif}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+main{width:100%;max-width:380px}
+h1{font-size:34px;line-height:1.15;font-weight:400;margin:0 0 10px}
+p{margin:0 0 22px}
+label{display:block;font:600 15px system-ui,-apple-system,sans-serif;margin:0 0 6px}
+#pw{width:100%;height:50px;padding:0 14px;border:2px solid #2b1433;border-radius:10px;background:#fff;color:#2b1433;font:17px system-ui,-apple-system,sans-serif}
+.row{display:flex;align-items:center;margin:14px 0 18px;font-weight:400}
+.row input{width:20px;height:20px;margin:0 10px 0 0}
+button{width:100%;height:50px;border:0;border-radius:25px;background:#5b2a6b;color:#fff;font:600 17px system-ui,-apple-system,sans-serif;cursor:pointer}
+button:disabled{opacity:.65;cursor:default}
+#pw:focus,button:focus,.row input:focus{outline:3px solid #a0702a;outline-offset:2px}
+#msg{margin:16px 0 0;min-height:1.5em;font:16px/1.5 system-ui,-apple-system,sans-serif}
+.wait form,.wait p.lead{display:none}
+@media(prefers-color-scheme:dark){html{background:#1f1226;color:#fbe9c0}#pw{background:#2b1b33;color:#fbe9c0;border-color:#fbe9c0}button{background:#e2b7f0;color:#1f1226}}
+</style></head>
+<body class="wait"><main>
+<h1>Family tree</h1>
+<p class="lead">This site is private to the family. Type the password you were given.</p>
+<form id="f"><label for="pw">Password</label>
+<input id="pw" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<label class="row"><input id="keep" type="checkbox" checked>Remember this device</label>
+<button id="go">Open the family tree</button></form>
+<p id="msg" role="status">Opening…</p>
+<noscript><p>Please turn on JavaScript to open this site.</p></noscript>
+</main>
+<script>
+(function(){
+var SLOT='site-key',$=function(i){return document.getElementById(i)},sub=self.crypto&&crypto.subtle;
+function say(t){$('msg').textContent=t}
+function ask(t){document.body.className='';say(t||'');$('go').disabled=false;$('pw').focus()}
+function bytes(b){var s=atob(b),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a}
+function b64(a){return btoa(String.fromCharCode.apply(null,new Uint8Array(a)))}
+function store(which){try{return self[which]}catch(e){return null}}
+function forget(){['localStorage','sessionStorage'].forEach(function(w){try{store(w).removeItem(SLOT)}catch(e){}})}
+function saved(){var k=null;['sessionStorage','localStorage'].forEach(function(w){try{k=k||store(w).getItem(SLOT)}catch(e){}});return k}
+function get(u,fresh){return fetch(u,fresh?{cache:'no-cache'}:{}).then(function(r){if(!r.ok)throw Error('net');return r},function(){throw Error('net')})}
+function aes(raw){return sub.importKey('raw',raw,'AES-GCM',false,['decrypt'])}
+/* file = 12 bytes iv + AES-GCM( 4 bytes length + content + padding ), bound to its own name */
+function open(key,name,buf){return sub.decrypt({name:'AES-GCM',iv:buf.slice(0,12),additionalData:new TextEncoder().encode(name)},key,buf.slice(12)).then(function(p){var n=new DataView(p).getUint32(0);return p.slice(4,4+n)})}
+function load(key,name,fresh){return get('d/'+name,fresh).then(function(r){return r.arrayBuffer()}).then(function(b){return open(key,name,b)})}
+function text(b){return new TextDecoder().decode(b)}
+function clean(s){return s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}
+function unlock(pw){return get('key.json',true).then(function(r){return r.json()}).then(function(j){
+ return sub.importKey('raw',new TextEncoder().encode(clean(pw)),'PBKDF2',false,['deriveBits'])
+ .then(function(k){return sub.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes(j.salt),iterations:j.iterations},k,256)}).then(aes)
+ .then(function(k){return sub.decrypt({name:'AES-GCM',iv:bytes(j.iv)},k,bytes(j.key))})})}
+function start(raw){return aes(raw).then(function(key){return load(key,'index',true).then(function(b){
+ var map=JSON.parse(text(b)),old=!(self.CSS&&CSS.supports&&CSS.supports('color','light-dark(red,red)')&&CSS.supports('color','color-mix(in srgb,red,red)')),q=location.search.slice(1),set=(old&&map.old)||map.pages,page=set[q]||set[''];
+ return load(key,page).then(function(h){show(key,map.img,text(h))})})})}
+function show(key,img,html){
+ var done={},busy={};
+ function url(p){return done[p]?Promise.resolve(done[p]):busy[p]||(busy[p]=load(key,img[p]).then(function(b){return done[p]=URL.createObjectURL(new Blob([b],{type:'image/jpeg'}))}).catch(function(e){delete busy[p];throw e}))}
+ function put(e){var p=e.getAttribute('data-enc');if(!p||!img[p])return;
+  if(done[p]){e.src=done[p];return}
+  url(p).then(function(u){if(e.getAttribute('data-enc')===p)e.src=u},function(){e.alt='This picture did not load. Reload the page to try again.'})}
+ var see=self.IntersectionObserver?new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){see.unobserve(x.target);put(x.target)}})},{rootMargin:'600px'}):null;
+ function meet(e){var p=e.getAttribute('data-enc');if(done[p]||!see||e.getAttribute('loading')!=='lazy')put(e);else see.observe(e)}
+ self.__lock=function(){forget();location.href=location.pathname};
+ document.open();
+ /* document.open drops old listeners, so watch the new page from here */
+ new MutationObserver(function(l){l.forEach(function(m){
+  if(m.type==='attributes')return put(m.target);
+  [].forEach.call(m.addedNodes,function(n){if(n.nodeType!==1)return;if(n.hasAttribute('data-enc'))meet(n);[].forEach.call(n.querySelectorAll('[data-enc]'),meet)})})
+ }).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['data-enc']});
+ document.write(html);document.close();
+}
+var NET='The site could not be reached. Check your internet connection and try again.';
+if(!sub||!self.TextDecoder||!self.fetch){document.body.className='';$('f').style.display='none';say(location.protocol==='https:'?'This browser is too old to open the site. Please try an up-to-date Firefox or Chrome.':'Please open this site with https at the start of the address.');return}
+$('f').addEventListener('submit',function(e){e.preventDefault();if(!clean($('pw').value))return;$('go').disabled=true;say('Opening…');
+ unlock($('pw').value).then(function(raw){try{store($('keep').checked?'localStorage':'sessionStorage').setItem(SLOT,b64(raw))}catch(e){}return start(raw)})
+ .catch(function(e){ask(e.message==='net'?NET:e.name==='OperationError'?'That password didn’t work. Check the spelling and try again.':'Something went wrong. Reload the page and try again.')})});
+var k=saved();if(!k)ask();else start(bytes(k)).catch(function(e){if(e.message==='net')return ask(NET);forget();ask(e.name==='OperationError'?'The password has changed. Please type the new one.':'')});
+})();
+</script></body></html>
